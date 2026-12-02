@@ -1,0 +1,6 @@
+# SHA-256 checksums for Strata Kernel v1.0
+# Generated at tag time. Run `sha256sum --check release/checksums.txt` to verify.
+#
+# To regenerate:
+#   find . -name '*.rs' -type f | sort | xargs sha256sum > release/checksums.txt
+#

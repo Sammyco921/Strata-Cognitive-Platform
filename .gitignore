@@ -1,0 +1,23 @@
+# Rust
+target/
+
+# Swift / SwiftPM
+.build/
+.swiftpm/
+
+# macOS app bundle (build product)
+Strata.app/
+
+# macOS
+.DS_Store
+
+# Editors
+.idea/
+.vscode/
+
+# Env / secrets
+.env
+.env.*
+
+# Logs
+*.log

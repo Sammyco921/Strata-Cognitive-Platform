@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Strata Observability</title>
+<style>
+  :root {
+    --bg: #0f1117; --panel: #171a23; --fg: #e6e6ec; --muted: #9aa0b0;
+    --border: #262b38; --ok: #46c46e; --warn: #e0a63a; --bad: #e0563a; --accent: #5b8def;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f7fb; --panel: #ffffff; --fg: #1b1f2a; --muted: #5b6172;
+      --border: #e2e5ee; --ok: #1f9d52; --warn: #b7791f; --bad: #c0392b; --accent: #2f6bd8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .3px; }
+  .pill { padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .pill.ok { background: rgba(70,196,110,.15); color: var(--ok); }
+  .pill.bad { background: rgba(224,86,58,.15); color: var(--bad); }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px; padding: 16px 20px; }
+  .metric { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .metric .label { color: var(--muted); font-size: 12px; }
+  .metric .value { font-size: 22px; font-weight: 700; margin-top: 4px; }
+  .cols { display: grid; grid-template-columns: 260px 1fr; gap: 16px; padding: 0 20px 24px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .panel h2 { font-size: 13px; margin: 0; padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 600; }
+  .list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; }
+  .list li { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer; font-size: 13px; }
+  .list li:last-child { border-bottom: none; }
+  .list li:hover { background: rgba(91,141,239,.08); }
+  .list li.active { background: rgba(91,141,239,.16); }
+  .trace-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .trace-row .status { font-size: 11px; }
+  .status.ok { color: var(--ok); } .status.bad { color: var(--bad); }
+  .detail { padding: 14px; font-size: 13px; }
+  pre { background: rgba(0,0,0,.25); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px; overflow: auto; max-height: 50vh; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  @media (prefers-color-scheme: light) { pre { background: rgba(0,0,0,.04); } }
+  .muted { color: var(--muted); }
+  .empty { padding: 20px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Strata Observability</h1>
+  <span id="statusPill" class="pill bad">connecting…</span>
+  <span class="muted" id="updatedAt"></span>
+</header>
+
+<section class="metrics" id="metrics">
+  <div class="metric"><div class="label">Uptime</div><div class="value" id="mUptime">–</div></div>
+  <div class="metric"><div class="label">Events</div><div class="value" id="mEvents">–</div></div>
+  <div class="metric"><div class="label">Coherence</div><div class="value" id="mCoherence">–</div></div>
+  <div class="metric"><div class="label">Memory success</div><div class="value" id="mMemory">–</div></div>
+  <div class="metric"><div class="label">Sessions</div><div class="value" id="mSessions">–</div></div>
+  <div class="metric"><div class="label">Traces</div><div class="value" id="mTraces">–</div></div>
+</section>
+
+<div class="cols">
+  <div class="panel">
+    <h2>Sessions</h2>
+    <ul class="list" id="sessionList"><li class="empty">Loading…</li></ul>
+  </div>
+  <div class="panel">
+    <h2>Traces <span id="traceSessionLabel" class="muted"></span></h2>
+    <ul class="list" id="traceList"><li class="empty">Select a session</li></ul>
+    <div class="detail" id="detail"><div class="empty">Select a trace to inspect its execution.</div></div>
+  </div>
+</div>
+
+<script>
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(url + " -> " + r.status);
+  return r.json();
+}
+function fmtUptime(s) {
+  if (s == null) return "–";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (h > 0) return h + "h " + m + "m";
+  if (m > 0) return m + "m " + sec + "s";
+  return sec + "s";
+}
+function pct(x) { return (x == null) ? "–" : (x * 100).toFixed(1) + "%"; }
+
+let currentSession = null;
+
+async function refresh() {
+  try {
+    const health = await getJSON("/health");
+    document.getElementById("statusPill").textContent = health.status || "ok";
+    document.getElementById("statusPill").className = "pill " + (health.status === "ok" ? "ok" : "bad");
+    document.getElementById("mUptime").textContent = fmtUptime(health.uptime_secs);
+    document.getElementById("mEvents").textContent = health.event_count ?? 0;
+    document.getElementById("mCoherence").textContent = health.coherence_score != null ? health.coherence_score.toFixed(2) : "–";
+    document.getElementById("mMemory").textContent = pct(health.memory_success_rate);
+    document.getElementById("updatedAt").textContent = "updated " + new Date().toLocaleTimeString();
+  } catch (e) {
+    document.getElementById("statusPill").textContent = "offline";
+    document.getElementById("statusPill").className = "pill bad";
+  }
+
+  try {
+    const sys = await getJSON("/system");
+    document.getElementById("mSessions").textContent = sys.session_count ?? 0;
+    document.getElementById("mTraces").textContent = sys.trace_count ?? 0;
+    const sessions = await getJSON("/sessions");
+    renderSessions(sessions);
+  } catch (e) { /* ignore */ }
+}
+
+function renderSessions(sessions) {
+  const ul = document.getElementById("sessionList");
+  if (!sessions || sessions.length === 0) {
+    ul.innerHTML = '<li class="empty">No sessions</li>';
+    return;
+  }
+  ul.innerHTML = "";
+  for (const s of sessions) {
+    const li = document.createElement("li");
+    li.className = s.session_id === currentSession ? "active" : "";
+    li.innerHTML = '<div class="trace-row"><span>' + s.session_id +
+      '</span><span class="muted">' + (s.trace_count ?? 0) + ' traces</span></div>';
+    li.onclick = () => { currentSession = s.session_id; renderSessions(sessions); loadTraces(s.session_id); };
+    ul.appendChild(li);
+  }
+  if (!currentSession) { currentSession = sessions[0].session_id; loadTraces(currentSession); renderSessions(sessions); }
+}
+
+async function loadTraces(sessionId) {
+  document.getElementById("traceSessionLabel").textContent = "(" + sessionId + ")";
+  const ul = document.getElementById("traceList");
+  ul.innerHTML = '<li class="empty">Loading…</li>';
+  try {
+    const traces = await getJSON("/sessions/" + encodeURIComponent(sessionId) + "/traces");
+    if (!traces.length) { ul.innerHTML = '<li class="empty">No traces</li>'; return; }
+    ul.innerHTML = "";
+    for (const t of traces) {
+      const li = document.createElement("li");
+      const ok = t.coherence_summary && t.coherence_summary.is_valid;
+      li.innerHTML = '<div class="trace-row"><span>' + t.raw_input +
+        '</span><span class="status ' + (ok ? "ok" : "bad") + '">' + (ok ? "valid" : "invalid") + '</span></div>';
+      li.onclick = () => inspectTrace(t.trace_id, li);
+      ul.appendChild(li);
+    }
+  } catch (e) { ul.innerHTML = '<li class="empty">Failed to load traces</li>'; }
+}
+
+async function inspectTrace(traceId, li) {
+  document.querySelectorAll("#traceList li").forEach(x => x.classList.remove("active"));
+  if (li) li.classList.add("active");
+  const detail = document.getElementById("detail");
+  detail.innerHTML = '<div class="empty">Loading execution…</div>';
+  try {
+    const exec = await getJSON("/execution/" + encodeURIComponent(traceId));
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(exec, null, 2);
+    detail.innerHTML = "";
+    detail.appendChild(pre);
+  } catch (e) {
+    detail.innerHTML = '<div class="empty">No execution snapshot for this trace.</div>';
+  }
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
