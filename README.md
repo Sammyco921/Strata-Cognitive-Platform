@@ -90,4 +90,4 @@ The desktop app and the service are both warning-free and fully tested.
 
 ## License
 
-Proprietary — all rights reserved. See the individual crates for details.
+MIT — see [LICENSE](LICENSE) for details.
