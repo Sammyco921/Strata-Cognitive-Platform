@@ -90,4 +90,4 @@ The desktop app and the service are both warning-free and fully tested.
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+MIT — see [LICENSE](https://github.com/Sammyco921/Strata-Cognitive-Platform/blob/main/LICENSE) for details.
